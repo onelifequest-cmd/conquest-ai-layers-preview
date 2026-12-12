@@ -7,8 +7,11 @@ const gl = canvas.getContext('webgl', { antialias: false, alpha: true, powerPref
 if (gl) start(gl);
 
 function start(gl) {
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+  const still = reduce || /swiftshader|llvmpipe|software/i.test(renderer);
   const mobile = innerWidth < 760;
-  const N = mobile ? 22000 : 52000;
+  const N = mobile ? 16000 : 52000;
   const STARS = mobile ? 1500 : 3000;
   const total = N + STARS;
   const pos = new Float32Array(total * 3), col = new Float32Array(total * 3), size = new Float32Array(total);
@@ -48,7 +51,7 @@ function start(gl) {
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.disable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0);
 
   let W = 0, H = 0, dpr = 1;
-  const resize = () => { dpr = Math.min(devicePixelRatio || 1, mobile ? 1.5 : 1.75); W = innerWidth; H = innerHeight; canvas.width = W * dpr; canvas.height = H * dpr; gl.viewport(0, 0, canvas.width, canvas.height); gl.uniform1f(uD, dpr); };
+  const resize = () => { dpr = Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.75); W = innerWidth; H = innerHeight; canvas.width = W * dpr; canvas.height = H * dpr; gl.viewport(0, 0, canvas.width, canvas.height); gl.uniform1f(uD, dpr); };
   addEventListener('resize', resize, { passive: true }); resize();
 
   let mx = 0, my = 0, tx = 0, ty = 0, scroll = 0, sTarget = 0;
@@ -66,7 +69,8 @@ function start(gl) {
   document.addEventListener('visibilitychange', () => { visible = !document.hidden; if (visible && !raf) raf = requestAnimationFrame(frame); });
   function frame(now) {
     raf = 0;
-    const t = reduce ? 6 : (now - t0) / 1000;
+    const t = still ? 6 + scroll * 4 : (now - t0) / 1000;
+    if (still) { mx = tx; my = ty; scroll = sTarget; }
     mx += (tx - mx) * 0.05; my += (ty - my) * 0.05; scroll += (sTarget - scroll) * 0.08;
     // Scroll story: tilted overview -> swoop closer and flatter -> pull back wide.
     const elev = 5.2 - scroll * 3.4 + my * 1.2, dist = 11.5 - Math.sin(scroll * Math.PI) * 4.0;
@@ -77,9 +81,10 @@ function start(gl) {
     const pv = mul(persp(aspect < 1 ? 1.1 : 0.85, aspect, 0.1, 200), look(eye, [0, 0, 0]));
     gl.uniformMatrix4fv(uPV, false, new Float32Array(pv)); gl.uniform1f(uT, t);
     gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.POINTS, 0, total);
-    if (!reduce && visible) raf = requestAnimationFrame(frame);
+    if (!still && visible) raf = requestAnimationFrame(frame);
   }
   const go = () => { raf = requestAnimationFrame(frame); };
-  if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 600 }); else setTimeout(go, 200);
-  if (reduce) { addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(frame); }, { passive: true }); }
+  const idle = (fn) => ('requestIdleCallback' in window) ? requestIdleCallback(fn, { timeout: 1500 }) : setTimeout(fn, 300);
+  if (document.readyState === 'complete') idle(go); else addEventListener('load', () => idle(go), { once: true });
+  if (still) { let last = 0; addEventListener('scroll', () => { const n = performance.now(); if (!raf && n - last > 250) { last = n; raf = requestAnimationFrame(frame); } }, { passive: true }); }
 }
